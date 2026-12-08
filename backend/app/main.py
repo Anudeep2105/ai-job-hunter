@@ -11,7 +11,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker,
 from passlib.context import CryptContext
 from jose import jwt, JWTError
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from .resume_tools import analyze_resume, extract_text
+from .resume_tools import ai_tailor_resume, analyze_resume, extract_text
 
 DATABASE_URL=os.getenv('DATABASE_URL','postgresql+psycopg://jobhunter:jobhunter@db:5432/jobhunter')
 SECRET=os.getenv('JWT_SECRET',''); ALGORITHM='HS256'; pwd=CryptContext(schemes=['argon2'],deprecated='auto')
@@ -31,7 +31,7 @@ class ExampleJob(Base):
  __tablename__='example_jobs'; id:Mapped[int]=mapped_column(primary_key=True); title:Mapped[str]=mapped_column(String(240)); company:Mapped[str]=mapped_column(String(240)); location:Mapped[str]=mapped_column(String(240)); category:Mapped[str]=mapped_column(String(80)); description:Mapped[str]=mapped_column(Text); status:Mapped[str]=mapped_column(String(40),default='Example — not a live listing')
 class Register(BaseModel): email:EmailStr;password:str=Field(min_length=10,max_length=128);full_name:str=Field(default='',max_length=160)
 class Login(BaseModel):email:EmailStr;password:str
-class AnalysisIn(BaseModel):resume_text:str=Field(min_length=1,max_length=100000);job_description:str=Field(min_length=1,max_length=50000)
+class AnalysisIn(BaseModel):resume_text:str=Field(min_length=1,max_length=100000);job_description:str=Field(min_length=1,max_length=50000);use_ai:bool=False
 class DraftIn(BaseModel):kind:str;content:dict
 class PreferencesIn(BaseModel):regions:list[str]=[];categories:list[str]=[];max_age_hours:int=Field(default=24,ge=1,le=24)
 class DiscoverIn(BaseModel):
@@ -100,7 +100,13 @@ async def parse_resume(file:UploadFile=File(...),u:User=Depends(current_user)):
  try:return {'text':extract_text(file.filename or '',content)}
  except ValueError as e:raise HTTPException(400,str(e))
 @app.post('/api/resume/analyze')
-def analyze(body:AnalysisIn,u:User=Depends(current_user)):return analyze_resume(body.job_description,body.resume_text)
+def analyze(body:AnalysisIn,u:User=Depends(current_user)):
+ result=analyze_resume(body.job_description,body.resume_text);result['ai_enabled']=False
+ if body.use_ai:
+  ai_result,ai_note=ai_tailor_resume(body.job_description,body.resume_text,result)
+  if ai_result:result.update(ai_result)
+  else:result['ai_note']=ai_note
+ return result
 @app.post('/api/resume/drafts',status_code=201)
 def save_draft(body:DraftIn,u:User=Depends(current_user),s:Session=Depends(db)):
  d=Draft(user_id=u.id,kind=body.kind,content=body.content);s.add(d);s.commit();s.refresh(d);return {'id':d.id,'kind':d.kind,'created_at':d.created_at.isoformat()}

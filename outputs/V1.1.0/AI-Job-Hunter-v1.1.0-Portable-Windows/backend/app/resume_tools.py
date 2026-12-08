@@ -3,10 +3,14 @@ from __future__ import annotations
 
 import html
 import io
+import json
+import os
 import re
 import zipfile
 from collections import Counter
 from xml.etree import ElementTree
+
+import httpx
 
 STOP_WORDS = set("about above across after again against all also among an and any are as at be because been before being below between both but by can could did do does doing down during each few for from further get got had has have having he her here hers herself him himself his how i if in into is it its itself just me more most my myself no nor not of off on once only or other our ours ourselves out over own same she should so some such than that the their theirs themselves then there these they this those through to too under until up very was we were what when where which while who whom why will with would you your yours yourselves looking seeking role job team work experience skills responsibilities qualifications the a use using must preferred required strong ability years candidates candidate join within able".split())
 _EMAIL = re.compile(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", re.I)
@@ -60,3 +64,35 @@ def analyze_resume(jd: str, resume: str) -> dict:
         "cover_letter": (f"Dear Hiring Manager,\n\nI’m writing to express my interest in {title}. My experience in {', '.join(matched[:3]) or 'the areas outlined in my resume'} may be relevant to this opportunity. Please personalize this draft with specific examples from your experience.\n\nThank you for your time and consideration.\n\nSincerely,\nApplicant"),
         "recruiter_email_draft": {"to": emails[0] if emails else "", "subject": f"Application for {title}", "body": f"Hello,\n\nI’m reaching out to apply for {title}. I’ve attached my resume for your consideration. Please personalize this draft before sending.\n\nThank you for your time.\n\nBest,\nApplicant", "requires_user_approval": True},
     }
+def ai_tailor_resume(jd: str, resume: str, baseline: dict) -> tuple[dict | None, str]:
+    """Use the OpenAI Responses API for opt-in, evidence-grounded tailoring."""
+    api_key = os.getenv("OPENAI_API_KEY", "").strip()
+    if not api_key:
+        return None, "AI tailoring is not configured. Add OPENAI_API_KEY on the backend to enable it."
+    model = os.getenv("OPENAI_MODEL", "gpt-6.2-astra").strip() or "gpt-6.2-astra"
+    prompt = f"""Return only valid JSON with these keys: tailored_resume, cover_letter, recruiter_email_subject, recruiter_email_body, note.
+
+You are an exacting resume editor. Tailor the candidate's resume to the job description using only facts explicitly present in the candidate resume. Never invent employers, dates, titles, certifications, metrics, tools, industries, or achievements. Do not add a requirement merely because it appears in the job description. Keep the result professional, concise, and truthful. The recruiter email is a draft and must not claim that an application was submitted.
+
+<CANDIDATE_RESUME>
+{resume[:30000]}
+</CANDIDATE_RESUME>
+<JOB_DESCRIPTION>
+{jd[:30000]}
+</JOB_DESCRIPTION>
+"""
+    try:
+        response = httpx.post("https://api.openai.com/v1/responses", headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}, json={"model": model, "input": prompt, "max_output_tokens": 2400}, timeout=45)
+        response.raise_for_status()
+        payload = response.json()
+        raw = payload.get("output_text", "")
+        if not raw:
+            raw = "\n".join(content["text"] for item in payload.get("output", []) for content in item.get("content", []) if isinstance(content, dict) and isinstance(content.get("text"), str))
+        raw = raw.strip().strip("`")
+        if raw.lower().startswith("json"): raw = raw[4:].strip()
+        parsed = json.loads(raw[raw.find("{") : raw.rfind("}") + 1])
+        required = ("tailored_resume", "cover_letter", "recruiter_email_subject", "recruiter_email_body")
+        if not all(isinstance(parsed.get(key), str) and parsed[key].strip() for key in required): raise ValueError("Incomplete AI response")
+        return {"tailored_resume": parsed["tailored_resume"].strip()[:30000], "cover_letter": parsed["cover_letter"].strip()[:12000], "recruiter_email_draft": {"to": baseline["recruiter_email_draft"].get("to", ""), "subject": parsed["recruiter_email_subject"].strip()[:240], "body": parsed["recruiter_email_body"].strip()[:12000], "requires_user_approval": True}, "ai_enabled": True, "ai_model": model, "ai_note": str(parsed.get("note") or "AI-assisted draft; verify every statement against your experience before using it.")[:500]}, ""
+    except Exception:
+        return None, "AI tailoring was unavailable, so the evidence-based draft was kept. Check the API key, model, and backend logs."
