@@ -52,7 +52,19 @@ def current_user(authorization:Optional[str]=Header(None),s:Session=Depends(db))
   if scheme.lower()!='bearer' or not u:raise ValueError()
   return u
  except (Exception,JWTError):raise HTTPException(401,'Please sign in again')
-def job_json(j:Job,sr_no:Optional[int]=None):return {'id':j.id,'sr_no':sr_no,'title':j.title,'company':j.company,'location':j.location,'source':j.source,'url':j.url,'posted_at':j.posted_at.isoformat(),'application_deadline':j.application_deadline.isoformat() if j.application_deadline else None,'experience_level':j.experience_level or 'Not specified','category':j.category,'description':j.description,'status':'New'}
+def clean_job_description(value):
+ text_value=str(value or '')
+ for _ in range(3):
+  decoded=html.unescape(text_value)
+  if decoded==text_value:break
+  text_value=decoded
+ text_value=re.sub(r'(?is)<(script|style)\b.*?</\1>', ' ', text_value)
+ text_value=re.sub(r'(?i)<br\s*/?>', '\n', text_value)
+ text_value=re.sub(r'(?i)</(?:p|li|h[1-6]|div|ul|ol)>', '\n', text_value)
+ text_value=re.sub(r'<[^>]+>', ' ', text_value)
+ text_value=html.unescape(text_value)
+ return re.sub(r'\s+', ' ', text_value).strip()[:10000]
+def job_json(j:Job,sr_no:Optional[int]=None):return {'id':j.id,'sr_no':sr_no,'title':j.title,'company':j.company,'location':j.location,'source':j.source,'url':j.url,'posted_at':j.posted_at.isoformat(),'application_deadline':j.application_deadline.isoformat() if j.application_deadline else None,'experience_level':j.experience_level or 'Not specified','category':j.category,'description':clean_job_description(j.description),'status':'New'}
 @app.on_event('startup')
 async def startup():
  if not SECRET: print('WARNING: set JWT_SECRET in .env before exposing this service')
@@ -199,7 +211,7 @@ def _fetch_feeds(categories:list[str],regions:list[str]):
   if date.tzinfo is None:date=date.replace(tzinfo=timezone.utc)
   if date<cutoff:return
   if region.lower() not in ['worldwide','india','india + remote'] and region.lower() not in loc.lower() and 'remote' not in loc.lower():return
-  clean_description=str(desc)[:10000]
+  clean_description=clean_job_description(desc)
   results.append({'title':str(title)[:240],'company':str(company)[:240],'location':str(loc or 'Remote')[:240],'source':source,'url':url,'posted_at':date,'application_deadline':parse_deadline(deadline,clean_description),'experience_level':experience or derive_experience(str(title),clean_description,source_category),'category':c,'description':clean_description})
  with httpx.Client(timeout=timeout,headers={'User-Agent':'AIJobHunter/1.0 (public job board feeds)'}) as client:
   # Greenhouse and Lever publish company-specific board APIs; board slugs are set by the operator.
