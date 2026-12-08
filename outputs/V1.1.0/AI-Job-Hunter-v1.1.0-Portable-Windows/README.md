@@ -57,5 +57,6 @@ Windows Smart App Control may block the installer because this development build
 
 - The PWA shell is installable; this initial release does not cache private pages or resume contents offline.
 - Arbeitnow adds fresh international/Europe-focused roles; Remotive provides remote listings; India-specific employer coverage improves when public Greenhouse/Lever board slugs are configured.
-- AI resume tailoring is available as an explicit opt-in in Resume Studio. Set OPENAI_API_KEY and optionally OPENAI_MODEL in the backend .env; the user must check Enable AI tailoring before resume and job-description text is sent to OpenAI. Without a key, the deterministic, evidence-based fallback remains active. AI output is source-preserving and must be reviewed before use.
+- AI career assistance is available as an explicit opt-in in Resume Studio: AI job summaries, evidence-based match scores with strengths/gaps, truthful resume tailoring, cover-letter drafts, and recruiter-email drafts. Set OPENAI_API_KEY and optionally OPENAI_MODEL in the backend .env; the user must check Enable AI tailoring before resume and job-description text is sent to OpenAI. Without a key, the deterministic, evidence-based fallback remains active. AI output is source-preserving, cover letters and recruiter emails are drafts only, and every result must be reviewed before use. Recruiter emails are never sent automatically.
 - Password reset and email verification require an SMTP provider and are not wired in this self-hosted v1.1.0 package.
+

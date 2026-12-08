@@ -73,9 +73,9 @@ def ai_tailor_resume(jd: str, resume: str, baseline: dict) -> tuple[dict | None,
         return None, "AI tailoring is not configured. Add OPENAI_API_KEY on the backend to enable it."
 
     model = os.getenv("OPENAI_MODEL", "gpt-6.2-astra").strip() or "gpt-6.2-astra"
-    prompt = f"""Return only valid JSON with these keys: tailored_resume, cover_letter, recruiter_email_subject, recruiter_email_body, note.
+    prompt = f"""Return only valid JSON with these keys: job_summary, match_summary, match_score, strengths, gaps, tailored_resume, cover_letter, recruiter_email_subject, recruiter_email_body, note.
 
-You are an exacting resume editor. Tailor the candidate's resume to the job description using only facts explicitly present in the candidate resume. Never invent employers, dates, titles, certifications, metrics, tools, industries, or achievements. Do not add a requirement merely because it appears in the job description. Keep the result professional, concise, and truthful. The recruiter email is a draft and must not claim that an application was submitted.
+You are an exacting resume editor. Summarize the job in 2-3 sentences, assess the candidate's evidence-based fit from 0 to 100 (not an ATS score), list concrete strengths and gaps, and tailor the resume to the job description using only facts explicitly present in the candidate resume. Never invent employers, dates, titles, certifications, metrics, tools, industries, or achievements. Do not add a requirement merely because it appears in the job description. Keep the result professional, concise, and truthful. The recruiter email is a draft and must not claim that an application was submitted.
 
 <CANDIDATE_RESUME>
 {resume[:30000]}
@@ -105,10 +105,18 @@ You are an exacting resume editor. Tailor the candidate's resume to the job desc
         if raw.lower().startswith("json"):
             raw = raw[4:].strip()
         parsed = json.loads(raw[raw.find("{") : raw.rfind("}") + 1])
-        required = ("tailored_resume", "cover_letter", "recruiter_email_subject", "recruiter_email_body")
+        required = ("job_summary", "match_summary", "tailored_resume", "cover_letter", "recruiter_email_subject", "recruiter_email_body")
         if not all(isinstance(parsed.get(key), str) and parsed[key].strip() for key in required):
             raise ValueError("AI response did not include all required draft fields")
+        score = max(0, min(100, int(parsed.get("match_score"))))
+        strengths = [str(item).strip() for item in parsed.get("strengths", []) if str(item).strip()][:8]
+        gaps = [str(item).strip() for item in parsed.get("gaps", []) if str(item).strip()][:8]
         return {
+            "ai_job_summary": parsed["job_summary"].strip()[:2000],
+            "ai_match_summary": parsed["match_summary"].strip()[:2000],
+            "ai_match_score": score,
+            "ai_strengths": strengths,
+            "ai_gaps": gaps,
             "tailored_resume": parsed["tailored_resume"].strip()[:30000],
             "cover_letter": parsed["cover_letter"].strip()[:12000],
             "recruiter_email_draft": {
@@ -123,3 +131,4 @@ You are an exacting resume editor. Tailor the candidate's resume to the job desc
         }, ""
     except Exception:
         return None, "AI tailoring was unavailable, so the evidence-based draft was kept. Check the API key, model, and backend logs."
+
