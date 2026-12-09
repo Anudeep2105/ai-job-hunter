@@ -7,6 +7,7 @@ from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Header
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import create_engine, String, Integer, DateTime, ForeignKey, Text, JSON, select, text
+from sqlalchemy.engine import URL
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker, Session
 from passlib.context import CryptContext
 from jose import jwt, JWTError
@@ -14,6 +15,8 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from .resume_tools import ai_tailor_resume, analyze_resume, extract_text
 
 DATABASE_URL=os.getenv('DATABASE_URL','postgresql+psycopg://jobhunter:jobhunter@db:5432/jobhunter')
+if os.getenv('COMPOSE_DB')=='1' and os.getenv('POSTGRES_PASSWORD'):
+ DATABASE_URL=URL.create('postgresql+psycopg',username=os.getenv('POSTGRES_USER','jobhunter'),password=os.getenv('POSTGRES_PASSWORD'),host=os.getenv('POSTGRES_HOST','db'),port=int(os.getenv('POSTGRES_PORT','5432')),database=os.getenv('POSTGRES_DB','jobhunter'))
 SECRET=os.getenv('JWT_SECRET',''); ALGORITHM='HS256'; pwd=CryptContext(schemes=['argon2'],deprecated='auto')
 engine=create_engine(DATABASE_URL,pool_pre_ping=True); SessionLocal=sessionmaker(engine,expire_on_commit=False)
 class Base(DeclarativeBase): pass
@@ -291,3 +294,4 @@ async def refresh_jobs(categories=None,regions=None):
   s.commit()
  finally:s.close()
  return count
+

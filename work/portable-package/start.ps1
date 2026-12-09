@@ -26,7 +26,7 @@ if ($LASTEXITCODE -ne 0) {
 
 $envFile = Join-Path $appRoot '.env'
 if (-not (Test-Path -LiteralPath $envFile)) {
-  $dbPassword = [Convert]::ToBase64String((1..32 | ForEach-Object { Get-Random -Maximum 256 }))
+  $dbPassword = [Convert]::ToBase64String((1..32 | ForEach-Object { Get-Random -Maximum 256 })).TrimEnd('=').Replace('+','-').Replace('/','_')
   $jwtSecret = [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random -Maximum 256 }))
   $appPort = Find-FreePort
   @"
